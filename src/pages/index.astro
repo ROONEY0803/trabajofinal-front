@@ -1,0 +1,628 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Navbar from '../components/Navbar.astro';
+import Search from '../components/Search.astro';
+import Footer from '../components/Footer.astro';
+---
+
+<Layout>
+	<Navbar />
+	<main>
+		<section id="hero" class="hero">
+			<h1 class="hero-title animate-fade-in-up" style="animation-delay: 0.1s">CountryRisk</h1>
+			<p class="hero-subtitle animate-fade-in-up" style="animation-delay: 0.2s">Check investment risk level and get AI-based recommendations from in-depth analysis.</p>
+			<div class="animate-fade-in-up" style="animation-delay: 0.3s">
+				<Search />
+			</div>
+		</section>
+
+		<section id="results" class="results">
+			<h2 class="section-title animate-fade-in-up" style="animation-delay: 0.4s">Risk History</h2>
+			<div id="history" class="history animate-fade-in-up" style="animation-delay: 0.5s">
+				<ul id="history-list" class="timeline"></ul>
+			</div>
+
+			<h2 class="section-title animate-fade-in-up" style="animation-delay: 0.6s">Analysis results</h2>
+			<div id="loading" class="loading-wrap" aria-hidden="true">
+				<div class="loading-spinner"></div>
+				<p class="loading-text">Analyzing investment outlook...</p>
+				<p class="loading-sub">This may take a few seconds</p>
+			</div>
+			<p id="api-error" class="error-msg" hidden></p>
+			<div id="cards" class="cards"></div>
+		</section>
+	</main>
+	<Footer />
+
+	<script>
+		const BASE_URL = 'http://localhost:5000';
+		const HISTORY_KEY = 'countryrisk-history';
+		const LAST_ANALYSIS_KEY = 'countryrisk-last-analysis';
+		const riskLevelMap = { BAJO: 'Good', MEDIO: 'Moderate', ALTO: 'High' };
+		const decisionMap = { INVEST: 'Invest', HOLD: 'Hold', AVOID: 'Avoid' };
+		const projectionLabelMap = { CRECIMIENTO: 'Growth', MANTENIMIENTO: 'Stable', DECREMENTO: 'Decline' };
+
+		function relativeTime(ts) {
+			const d = new Date(ts);
+			const now = Date.now();
+			const diff = Math.floor((now - d) / 1000);
+			if (diff < 60) return 'Just now';
+			if (diff < 3600) return Math.floor(diff / 60) + ' min ago';
+			if (diff < 86400) return Math.floor(diff / 3600) + ' hours ago';
+			if (diff < 172800) return 'Yesterday';
+			if (diff < 604800) return Math.floor(diff / 86400) + ' days ago';
+			return d.toLocaleDateString();
+		}
+
+		function renderHistory() {
+			const list = document.getElementById('history-list');
+			if (!list) return;
+			const raw = localStorage.getItem(HISTORY_KEY);
+			const items = (raw ? JSON.parse(raw) : []).slice(0, 3);
+			list.innerHTML = items.length
+				? items.map(({ country, ts }) => `
+					<li class="timeline-item">
+						<span class="timeline-dot"></span>
+						<span class="timeline-country">${escapeHtml(country)}</span>
+						<span class="timeline-date">${relativeTime(ts)}</span>
+					</li>
+				`).join('')
+				: `<li class="timeline-item timeline-empty">
+						<span class="timeline-dot"></span>
+						<span class="timeline-country">No searches yet</span>
+						<span class="timeline-date">—</span>
+					</li>`;
+		}
+
+		function addToHistory(country, riskScore, riskLevel) {
+			const raw = localStorage.getItem(HISTORY_KEY);
+			const items = raw ? JSON.parse(raw) : [];
+			const filtered = items.filter((e) => e.country.toLowerCase() !== country.toLowerCase());
+			const entry = { country, ts: Date.now(), riskScore: riskScore ?? null, riskLevel: riskLevel ?? null };
+			const updated = [entry, ...filtered].slice(0, 50);
+			localStorage.setItem(HISTORY_KEY, JSON.stringify(updated));
+			renderHistory();
+		}
+
+		renderHistory();
+		restoreLastAnalysis();
+
+		document.getElementById('search-form')?.addEventListener('submit', async (e) => {
+			e.preventDefault();
+			const form = e.target;
+			const countryName = form.querySelector('input[name="country"]')?.value?.trim();
+			if (!countryName) return;
+
+			let principalUsd;
+			const principalInput = form.querySelector('input[name="principalUsd"]');
+			const val = Number(principalInput?.value);
+			if (principalInput?.value && !isNaN(val)) {
+				if (val < 1000 || val > 10000000) {
+					document.getElementById('api-error').textContent =
+						'Monto debe estar entre $1,000 y $10,000,000 USD.';
+					document.getElementById('api-error').hidden = false;
+					return;
+				}
+				principalUsd = val;
+			}
+
+			const resultsEl = document.getElementById('results');
+			const cardsEl = document.getElementById('cards');
+			const loadingEl = document.getElementById('loading');
+			const errorEl = document.getElementById('api-error');
+			resultsEl?.scrollIntoView({ behavior: 'smooth' });
+
+			if (loadingEl) {
+				loadingEl.classList.add('is-active');
+				loadingEl.setAttribute('aria-hidden', 'false');
+			}
+			if (errorEl) { errorEl.textContent = ''; errorEl.hidden = true; }
+			if (cardsEl) cardsEl.innerHTML = '';
+
+			try {
+				const body = { countryName };
+				if (principalUsd != null) body.principalUsd = principalUsd;
+				const res = await fetch(`${BASE_URL}/api/analysis/investment-outlook`, {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify(body),
+				});
+				const json = await res.json();
+
+				if (loadingEl) {
+					loadingEl.classList.remove('is-active');
+					loadingEl.setAttribute('aria-hidden', 'true');
+				}
+				if (json?.error || !res.ok) {
+					const msg = json?.error || `Error ${res.status}`;
+					if (errorEl) { errorEl.textContent = msg; errorEl.hidden = false; }
+					return;
+				}
+
+				const d = json?.data;
+				if (!d || !cardsEl) return;
+
+				addToHistory(d.country || countryName, d.riskScore, d.riskLevel);
+
+				let countryExtra = {};
+				try {
+					const cr = await fetch(
+						`${BASE_URL}/api/country/${encodeURIComponent(d.country || countryName)}`
+					);
+					const cj = await cr.json();
+					if (cj?.data) countryExtra = cj.data;
+				} catch (_) {}
+
+				const population = countryExtra.population ?? 0;
+				const region = countryExtra.region ?? '-';
+				const currency = countryExtra.currency ?? '-';
+				const area = countryExtra.area ?? 0;
+
+				cardsEl.innerHTML = buildCardHtml(d, countryExtra, countryName);
+				localStorage.setItem(LAST_ANALYSIS_KEY, JSON.stringify({ d, countryExtra }));
+			} catch (err) {
+				if (loadingEl) {
+					loadingEl.classList.remove('is-active');
+					loadingEl.setAttribute('aria-hidden', 'true');
+				}
+				if (errorEl) {
+					errorEl.textContent = err instanceof Error ? err.message : 'Connection error';
+					errorEl.hidden = false;
+				}
+			}
+		});
+
+		function buildCardHtml(d, countryExtra, countryName) {
+			const population = countryExtra?.population ?? 0;
+			const region = countryExtra?.region ?? '-';
+			const currency = countryExtra?.currency ?? '-';
+			const area = countryExtra?.area ?? 0;
+			const levelRaw = (d.riskLevel || '').toUpperCase();
+			const levelDisplay = riskLevelMap[levelRaw] || levelRaw;
+			const levelClass = levelRaw ? 'level-' + levelRaw.toLowerCase() : '';
+			const roi = d.roiAnnual;
+			const proj = d.projection || {};
+			const roiBase = roi?.base != null ? (roi.base * 100).toFixed(2) : '-';
+			const projLabel = (y) => projectionLabelMap[y?.label] || y?.label || '-';
+			const projVal = (y) => (y?.finalBase != null ? y.finalBase.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }) : '-');
+			const insight = d.insight || d.recommendation || '';
+			const note = d.note || '';
+			const chartsHtml = buildChartsHtml(d.economicCharts);
+			const name = d.country || countryName || '-';
+			return `
+				<article class="card animate-fade-in-up">
+					<header class="card-header">
+						<h3 class="card-country">${escapeHtml(name)}</h3>
+						<div class="card-badges">
+							<span class="badge score">Score: ${Number(d.riskScore) ?? '-'}</span>
+							<span class="badge level ${levelClass}">${escapeHtml(levelDisplay)}</span>
+							<span class="badge decision decision-${(d.decision || '').toLowerCase()}">${escapeHtml(decisionMap[d.decision] || d.decision || '-')}</span>
+						</div>
+					</header>
+					<p class="card-insight">${escapeHtml(insight)}</p>
+					<div class="card-projection">
+						<div class="card-roi">
+							<strong>ROI anual:</strong> ${roiBase}%
+							${roi ? ` (min ${(roi.min * 100).toFixed(1)}% - max ${(roi.max * 100).toFixed(1)}%)` : ''}
+						</div>
+						<div class="card-years">
+							<span><strong>1yr:</strong> ${projVal(proj.y1)} (${projLabel(proj.y1)})</span>
+							<span><strong>3yr:</strong> ${projVal(proj.y3)} (${projLabel(proj.y3)})</span>
+							<span><strong>5yr:</strong> ${projVal(proj.y5)} (${projLabel(proj.y5)})</span>
+						</div>
+					</div>
+					<dl class="card-meta">
+						<dt>Principal</dt><dd>$${typeof d.principalUsd === 'number' ? d.principalUsd.toLocaleString() : '-'}</dd>
+						<dt>Population</dt><dd>${population ? population.toLocaleString() : '-'}</dd>
+						<dt>Region</dt><dd>${escapeHtml(region)}</dd>
+						<dt>Currency</dt><dd>${escapeHtml(currency)}</dd>
+						<dt>Area (km²)</dt><dd>${area ? area.toLocaleString() : '-'}</dd>
+					</dl>
+					${chartsHtml}
+					${note ? `<p class="card-note">${escapeHtml(note)}</p>` : ''}
+				</article>
+			`;
+		}
+
+		function restoreLastAnalysis() {
+			const cardsEl = document.getElementById('cards');
+			if (!cardsEl) return;
+			try {
+				const raw = localStorage.getItem(LAST_ANALYSIS_KEY);
+				if (!raw) return;
+				const { d, countryExtra = {} } = JSON.parse(raw);
+				if (!d) return;
+				cardsEl.innerHTML = buildCardHtml(d, countryExtra, d.country);
+			} catch (_) {}
+		}
+
+		function escapeHtml(s) {
+			if (s == null) return '';
+			const div = document.createElement('div');
+			div.textContent = String(s);
+			return div.innerHTML;
+		}
+
+		function buildChartsHtml(charts) {
+			if (!charts || (typeof charts !== 'object')) return '';
+			const configs = [
+				{ keys: ['gdpGrowth', 'gdp_growth'], label: 'Crecimiento económico (PIB %)', color: '#4ade80' },
+				{ keys: ['inflation'], label: 'Inflación (%)', color: '#facc15' },
+				{ keys: ['unemployment'], label: 'Desempleo (%)', color: '#f87171' },
+				{ keys: ['publicDebt', 'public_debt'], label: 'Deuda pública (% del PIB)', color: '#a78bfa' },
+			];
+			const w = 280;
+			const h = 100;
+			const pad = { t: 8, r: 8, b: 22, l: 42 };
+			let html = '';
+			for (const { keys, label, color } of configs) {
+				const raw = keys.map((k) => charts[k]).find(Boolean);
+				const points = Array.isArray(raw)
+					? raw
+							.map((p) => ({ year: p.year, value: p.value ?? p.Value }))
+							.filter((p) => p.value != null && !isNaN(Number(p.value)))
+							.sort((a, b) => (a.year || 0) - (b.year || 0))
+					: [];
+				const y0 = pad.t;
+				const y1 = h - pad.b;
+				const x0 = pad.l;
+				const x1 = w - pad.r;
+				const gridLines = [
+					`<line x1="${pad.l}" y1="${y0}" x2="${x1}" y2="${y0}" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>`,
+					`<line x1="${pad.l}" y1="${y1}" x2="${x1}" y2="${y1}" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>`,
+				].join('');
+				let pathEl = '';
+				let yearLabels = '';
+				let yAxisLabels = '';
+				if (points.length >= 1) {
+					const vals = points.map((p) => p.value);
+					const min = Math.min(...vals);
+					const max = Math.max(...vals);
+					const range = max - min || 1;
+					const divisor = Math.max(1, points.length - 1);
+					const xs = points.map((_, i) => x0 + (i / divisor) * (x1 - x0));
+					const ys = points.map((p) => y1 - ((p.value - min) / range) * (y1 - y0));
+					pathEl = points.length === 1
+						? `<circle cx="${xs[0]}" cy="${ys[0]}" r="4" fill="${color}"/>`
+						: `<path d="${xs.map((x, i) => (i === 0 ? `M ${x} ${ys[i]}` : `L ${x} ${ys[i]}`)).join(' ')}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="1"/>`;
+					yearLabels = points.map((p, i) => `<text x="${xs[i]}" y="${h - 4}" fill="#9ca3af" font-size="10" text-anchor="middle">${p.year}</text>`).join('');
+					for (let i = 0; i <= 4; i++) {
+						const v = min + (i / 4) * range;
+						const y = y1 - (i / 4) * (y1 - y0);
+						const fmt = Math.abs(v) >= 10 || v === Math.round(v) ? v.toFixed(0) : v.toFixed(1);
+						yAxisLabels += `<text x="${pad.l - 8}" y="${y + 3}" fill="#9ca3af" font-size="10" text-anchor="end">${fmt}%</text>`;
+					}
+				} else {
+					yAxisLabels = `<text x="${pad.l - 8}" y="${(y0 + y1) / 2 + 3}" fill="#6b7280" font-size="10" text-anchor="end">—</text>`;
+				}
+				const svgContent = yAxisLabels + gridLines + pathEl + yearLabels;
+				html += `
+					<div class="chart-box">
+						<h4 class="chart-title">${escapeHtml(label)}</h4>
+						<svg xmlns="http://www.w3.org/2000/svg" class="chart-svg" width="100%" height="120" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid meet">
+							${svgContent}
+						</svg>
+					</div>
+				`;
+			}
+			if (!html) return '';
+			return `<div class="card-charts"><h4 class="charts-section-title">Indicadores económicos</h4><div class="charts-grid">${html}</div></div>`;
+		}
+	</script>
+</Layout>
+
+<style>
+	main {
+		min-height: 100vh;
+		padding-bottom: 4rem;
+	}
+
+	.hero {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		text-align: center;
+		padding: 4rem 1.5rem 5rem;
+	}
+
+	.hero-title {
+		font-size: clamp(2rem, 5vw, 3.25rem);
+		font-weight: 700;
+		font-style: italic;
+		background: linear-gradient(90deg, #ffffff, #c4b5fd, #a78bfa);
+		-webkit-background-clip: text;
+		background-clip: text;
+		color: transparent;
+		margin: 0 0 0.75rem;
+		letter-spacing: -0.02em;
+		line-height: 1.2;
+	}
+
+	.hero-subtitle {
+		font-size: 1.1rem;
+		color: var(--text-muted);
+		max-width: 32rem;
+		margin: 0 0 2.5rem;
+		line-height: 1.5;
+	}
+
+	.results {
+		max-width: 56rem;
+		margin: 0 auto;
+		padding: 0 1.5rem 3rem;
+	}
+
+	.section-title {
+		font-size: 1.5rem;
+		font-weight: 700;
+		font-style: italic;
+		background: linear-gradient(90deg, #ffffff, #a78bfa);
+		-webkit-background-clip: text;
+		background-clip: text;
+		color: transparent;
+		margin: 0 0 1.25rem;
+	}
+
+	.history {
+		margin-bottom: 3rem;
+	}
+
+	:global(.history .timeline) {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+
+	:global(.history .timeline-item) {
+		display: flex;
+		align-items: center;
+		gap: 1rem;
+		padding: 0.75rem 0;
+		border-bottom: 1px solid rgba(167, 139, 250, 0.15);
+	}
+
+	:global(.history .timeline-empty .timeline-country) {
+		color: var(--text-muted);
+		font-weight: 400;
+	}
+
+	:global(.history .timeline-dot) {
+		width: 8px;
+		height: 8px;
+		border-radius: 50%;
+		background: var(--purple-accent);
+		flex-shrink: 0;
+	}
+
+	:global(.history .timeline-country) {
+		font-weight: 600;
+		color: var(--text-white);
+	}
+
+	:global(.history .timeline-date) {
+		margin-left: auto;
+		font-size: 0.9rem;
+		color: var(--text-muted);
+	}
+
+	.loading-wrap {
+		display: none;
+	}
+
+	.loading-wrap.is-active {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 1rem;
+		padding: 3rem 1.5rem;
+		margin-bottom: 1rem;
+		background: rgba(255, 255, 255, 0.03);
+		border: 1px dashed rgba(167, 139, 250, 0.3);
+		border-radius: var(--radius-xl);
+	}
+
+	.loading-spinner {
+		width: 48px;
+		height: 48px;
+		border: 3px solid rgba(167, 139, 250, 0.2);
+		border-top-color: var(--purple-accent);
+		border-radius: 50%;
+		animation: spin 0.9s linear infinite;
+	}
+
+	@keyframes spin {
+		to { transform: rotate(360deg); }
+	}
+
+	.loading-text {
+		margin: 0;
+		font-size: 1.1rem;
+		font-weight: 500;
+		color: var(--text-white);
+	}
+
+	.loading-sub {
+		margin: 0;
+		font-size: 0.9rem;
+		color: var(--text-muted);
+	}
+
+	.error-msg {
+		margin: 0 0 1rem;
+		font-size: 1rem;
+		color: #f87171;
+	}
+
+	.cards {
+		display: flex;
+		flex-direction: column;
+		gap: 1.5rem;
+	}
+
+	:global(.cards .card) {
+		background: rgba(255, 255, 255, 0.04);
+		border: 1px solid rgba(167, 139, 250, 0.2);
+		border-radius: var(--radius-xl);
+		padding: 1.5rem 1.75rem;
+	}
+
+	:global(.cards .card-header) {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.75rem;
+		margin-bottom: 1rem;
+	}
+
+	:global(.cards .card-country) {
+		font-size: 1.35rem;
+		font-weight: 700;
+		margin: 0;
+		color: var(--text-white);
+	}
+
+	:global(.cards .card-badges) {
+		display: flex;
+		gap: 0.5rem;
+	}
+
+	:global(.cards .badge) {
+		font-size: 0.8rem;
+		font-weight: 600;
+		padding: 0.35rem 0.65rem;
+		border-radius: var(--radius-full);
+	}
+
+	:global(.cards .badge.score) {
+		background: rgba(124, 58, 237, 0.3);
+		color: var(--purple-light);
+	}
+
+	:global(.cards .badge.level-good),
+	:global(.cards .badge.level-bajo) {
+		background: rgba(34, 197, 94, 0.25);
+		color: #4ade80;
+	}
+
+	:global(.cards .badge.level-moderate),
+	:global(.cards .badge.level-medio) {
+		background: rgba(234, 179, 8, 0.25);
+		color: #facc15;
+	}
+
+	:global(.cards .badge.level-bad),
+	:global(.cards .badge.level-alto) {
+		background: rgba(239, 68, 68, 0.25);
+		color: #f87171;
+	}
+
+	:global(.cards .badge.decision-invest) {
+		background: rgba(34, 197, 94, 0.3);
+		color: #4ade80;
+	}
+	:global(.cards .badge.decision-hold) {
+		background: rgba(234, 179, 8, 0.3);
+		color: #facc15;
+	}
+	:global(.cards .badge.decision-avoid) {
+		background: rgba(239, 68, 68, 0.3);
+		color: #f87171;
+	}
+
+	:global(.cards .card-recommendation),
+	:global(.cards .card-insight) {
+		color: var(--text-muted);
+		line-height: 1.6;
+		margin: 0 0 1rem;
+	}
+
+	:global(.cards .card-projection) {
+		margin-bottom: 1rem;
+		font-size: 0.9rem;
+		color: var(--text-muted);
+	}
+
+	:global(.cards .card-roi) {
+		margin-bottom: 0.5rem;
+	}
+
+	:global(.cards .card-years) {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 1rem;
+	}
+
+	:global(.cards .card-charts) {
+		margin-top: 1.5rem;
+		padding-top: 1rem;
+		border-top: 1px solid rgba(167, 139, 250, 0.15);
+	}
+
+	:global(.cards .charts-section-title) {
+		font-size: 1rem;
+		font-weight: 600;
+		margin: 0 0 1rem;
+		color: var(--text-white);
+	}
+
+	:global(.cards .charts-grid) {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+		gap: 1.25rem;
+	}
+
+	:global(.cards .chart-box) {
+		background: rgba(0, 0, 0, 0.2);
+		border-radius: var(--radius-lg);
+		padding: 0.75rem 1rem;
+	}
+
+	:global(.cards .chart-title) {
+		font-size: 0.9rem;
+		font-weight: 600;
+		margin: 0 0 0.5rem;
+		color: var(--text-muted);
+	}
+
+	:global(.cards .chart-svg) {
+		width: 100%;
+		min-height: 120px;
+		height: 120px;
+		display: block;
+		overflow: visible;
+	}
+
+	:global(.cards .chart-x) {
+		font-size: 10px;
+		fill: var(--text-muted);
+	}
+
+	:global(.cards .card-note) {
+		font-size: 0.8rem;
+		color: var(--text-muted);
+		opacity: 0.85;
+		margin: 1rem 0 0;
+		padding-top: 1rem;
+		border-top: 1px solid rgba(167, 139, 250, 0.15);
+	}
+
+	:global(.cards .card-meta) {
+		display: grid;
+		grid-template-columns: auto 1fr;
+		gap: 0.35rem 1.5rem;
+		margin: 0;
+		font-size: 0.9rem;
+	}
+
+	:global(.cards .card-meta dt) {
+		color: var(--text-muted);
+		font-weight: 500;
+	}
+
+	:global(.cards .card-meta dd) {
+		margin: 0;
+		color: var(--text-white);
+	}
+</style>

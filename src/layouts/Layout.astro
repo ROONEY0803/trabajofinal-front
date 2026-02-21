@@ -1,0 +1,72 @@
+---
+interface Props {
+	title?: string;
+}
+const { title = 'CountryRisk — Country investment risk analysis' } = Astro.props;
+---
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width" />
+		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+		<link rel="icon" href="/favicon.ico" />
+		<meta name="generator" content={Astro.generator} />
+		<title>{title}</title>
+	</head>
+	<body>
+		<slot />
+	</body>
+</html>
+
+<style is:global>
+	:root {
+		--bg-deep: #1a1a1a;
+		--bg-navy: #222;
+		--purple-deep: #252530;
+		--purple-mid: #2a2a35;
+		--purple-accent: #7c3aed;
+		--purple-light: #a78bfa;
+		--text-white: #fafafa;
+		--text-muted: #9ca3af;
+		--gradient-brand: linear-gradient(90deg, #ffffff, #c4b5fd, #a78bfa);
+		--radius-lg: 1rem;
+		--radius-xl: 1.5rem;
+		--radius-full: 9999px;
+	}
+
+	html {
+		scroll-behavior: smooth;
+	}
+
+	html,
+	body {
+		margin: 0;
+		width: 100%;
+		min-height: 100%;
+		font-family: Arial, Helvetica, sans-serif;
+		background: var(--bg-deep);
+		color: var(--text-white);
+	}
+
+	body {
+		background: radial-gradient(ellipse 80% 60% at 50% 0%, #2a2a35 0%, #222228 40%, #1e1e22 70%, var(--bg-deep) 100%);
+		background-attachment: fixed;
+	}
+
+	@keyframes fadeInUp {
+		from {
+			opacity: 0;
+			transform: translateY(24px);
+		}
+		to {
+			opacity: 1;
+			transform: translateY(0);
+		}
+	}
+
+	.animate-fade-in-up {
+		opacity: 0;
+		animation: fadeInUp 0.55s ease forwards;
+	}
+</style>

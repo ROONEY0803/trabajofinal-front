@@ -1,0 +1,317 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Navbar from '../components/Navbar.astro';
+import Footer from '../components/Footer.astro';
+---
+
+<Layout title="Top Countries — CountryRisk">
+	<Navbar />
+	<main>
+		<section id="hero" class="hero">
+			<h1 class="hero-title animate-fade-in-up" style="animation-delay: 0.1s">Top Countries</h1>
+			<p class="hero-subtitle animate-fade-in-up" style="animation-delay: 0.2s">Ranking by investment risk level: worst, moderate and best countries.</p>
+		</section>
+
+		<section class="tables-section">
+			<p id="top-empty" class="top-empty" style="display: none;">Search countries from the home page to build your Top Countries ranking.</p>
+			<div class="table-wrap table-wrap--bad animate-fade-in-up" style="animation-delay: 0.3s">
+				<h2 class="section-title section-title--bad">Top 10 worst countries to invest in</h2>
+				<div class="table-scroll">
+					<table class="risk-table">
+						<colgroup>
+							<col /><col /><col /><col />
+						</colgroup>
+						<thead>
+							<tr>
+								<th>#</th>
+								<th>Country</th>
+								<th>Score</th>
+								<th>Level</th>
+							</tr>
+						</thead>
+						<tbody id="worst-tbody"></tbody>
+					</table>
+				</div>
+			</div>
+
+			<div class="table-wrap table-wrap--moderate animate-fade-in-up" style="animation-delay: 0.45s">
+				<h2 class="section-title section-title--moderate">Top 10 countries with moderate investment risk</h2>
+				<div class="table-scroll">
+					<table class="risk-table">
+						<colgroup>
+							<col /><col /><col /><col />
+						</colgroup>
+						<thead>
+							<tr>
+								<th>#</th>
+								<th>Country</th>
+								<th>Score</th>
+								<th>Level</th>
+							</tr>
+						</thead>
+						<tbody id="moderate-tbody"></tbody>
+					</table>
+				</div>
+			</div>
+
+			<div class="table-wrap table-wrap--good animate-fade-in-up" style="animation-delay: 0.6s">
+				<h2 class="section-title section-title--good">Top 10 best countries to invest in</h2>
+				<div class="table-scroll">
+					<table class="risk-table">
+						<colgroup>
+							<col /><col /><col /><col />
+						</colgroup>
+						<thead>
+							<tr>
+								<th>#</th>
+								<th>Country</th>
+								<th>Score</th>
+								<th>Level</th>
+							</tr>
+						</thead>
+						<tbody id="best-tbody"></tbody>
+					</table>
+				</div>
+			</div>
+		</section>
+
+		<script>
+			const HISTORY_KEY = 'countryrisk-history';
+
+			function levelClass(level) {
+				if (!level) return 'level-moderate';
+				const l = String(level).toUpperCase();
+				if (l === 'BAJO' || l === 'GOOD') return 'level-good';
+				if (l === 'ALTO' || l === 'BAD') return 'level-bad';
+				return 'level-moderate';
+			}
+
+			function levelDisplay(level) {
+				if (!level) return '-';
+				const l = String(level).toUpperCase();
+				if (l === 'BAJO') return 'Good';
+				if (l === 'MEDIO') return 'Moderate';
+				if (l === 'ALTO') return 'Bad';
+				return level;
+			}
+
+			function renderTable(tbodyId, rows) {
+				const tbody = document.getElementById(tbodyId);
+				if (!tbody) return;
+				tbody.innerHTML = rows.slice(0, 10).map((row, i) => `
+					<tr>
+						<td>${i + 1}</td>
+						<td>${row.country}</td>
+						<td>${row.riskScore ?? '-'}</td>
+						<td><span class="badge level ${levelClass(row.riskLevel)}">${levelDisplay(row.riskLevel)}</span></td>
+					</tr>
+				`).join('');
+			}
+
+			const raw = localStorage.getItem(HISTORY_KEY);
+			const items = (raw ? JSON.parse(raw) : []).filter((e) => e.riskScore != null);
+			const byCountry = new Map();
+			for (const e of items) {
+				const k = e.country.toLowerCase();
+				if (!byCountry.has(k) || e.ts > byCountry.get(k).ts) byCountry.set(k, e);
+			}
+			const all = Array.from(byCountry.values());
+			const worst = all.filter((e) => e.riskScore >= 70).sort((a, b) => (b.riskScore ?? 0) - (a.riskScore ?? 0));
+			const moderate = all.filter((e) => {
+				const s = e.riskScore ?? 50;
+				return s >= 40 && s < 70;
+			}).sort((a, b) => (b.riskScore ?? 0) - (a.riskScore ?? 0));
+			const best = all.filter((e) => (e.riskScore ?? 50) < 40).sort((a, b) => (a.riskScore ?? 0) - (b.riskScore ?? 0));
+
+			renderTable('worst-tbody', worst);
+			renderTable('moderate-tbody', moderate);
+			renderTable('best-tbody', best);
+
+			if (all.length === 0) document.getElementById('top-empty')?.style.setProperty('display', 'block');
+		</script>
+	</main>
+	<Footer />
+</Layout>
+
+<style>
+	main {
+		min-height: 100vh;
+		padding-bottom: 4rem;
+	}
+
+	.hero {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		text-align: center;
+		padding: 4rem 1.5rem 3rem;
+	}
+
+	.hero-title {
+		font-size: clamp(2rem, 5vw, 3.25rem);
+		font-weight: 700;
+		font-style: italic;
+		background: linear-gradient(90deg, #ffffff, #c4b5fd, #a78bfa);
+		-webkit-background-clip: text;
+		background-clip: text;
+		color: transparent;
+		margin: 0 0 0.75rem;
+		letter-spacing: -0.02em;
+		line-height: 1.2;
+	}
+
+	.hero-subtitle {
+		font-size: 1.1rem;
+		color: var(--text-muted);
+		max-width: 32rem;
+		margin: 0;
+		line-height: 1.5;
+	}
+
+	.tables-section {
+		max-width: 56rem;
+		margin: 0 auto;
+		padding: 0 1.5rem 3rem;
+		display: flex;
+		flex-direction: column;
+		gap: 2.5rem;
+	}
+
+	.table-wrap {
+		background: rgba(255, 255, 255, 0.04);
+		border: 1px solid rgba(167, 139, 250, 0.2);
+		border-radius: var(--radius-xl);
+		overflow: hidden;
+	}
+
+	.section-title {
+		font-size: 1.2rem;
+		font-weight: 700;
+		font-style: italic;
+		margin: 0;
+		padding: 1rem 1.5rem;
+		color: #1a1a1a;
+	}
+
+	.section-title--bad {
+		background: linear-gradient(90deg, #f87171, #ef4444);
+	}
+
+	.section-title--moderate {
+		background: linear-gradient(90deg, #facc15, #eab308);
+	}
+
+	.section-title--good {
+		background: linear-gradient(90deg, #4ade80, #22c55e);
+	}
+
+	.table-scroll {
+		overflow-x: auto;
+	}
+
+	.risk-table {
+		width: 100%;
+		table-layout: fixed;
+		border-collapse: collapse;
+		font-size: 0.95rem;
+	}
+
+	.risk-table col:nth-child(1) { width: 5%; }
+	.risk-table col:nth-child(2) { width: 55%; }
+	.risk-table col:nth-child(3) { width: 20%; }
+	.risk-table col:nth-child(4) { width: 20%; }
+
+	.risk-table th,
+	.risk-table td {
+		padding: 0.75rem 1rem;
+	}
+
+	.risk-table thead th {
+		border-bottom: 2px solid rgba(255, 255, 255, 0.3);
+	}
+
+	:global(.risk-table tbody td) {
+		border-bottom: 1px solid rgba(255, 255, 255, 0.25) !important;
+	}
+
+	:global(.risk-table th:nth-child(1)),
+	:global(.risk-table td:nth-child(1)) {
+		text-align: center !important;
+	}
+
+	:global(.risk-table th:nth-child(2)),
+	:global(.risk-table td:nth-child(2)) {
+		text-align: left !important;
+	}
+
+	:global(.risk-table th:nth-child(3)),
+	:global(.risk-table td:nth-child(3)) {
+		text-align: center !important;
+	}
+
+	:global(.risk-table th:nth-child(4)),
+	:global(.risk-table td:nth-child(4)) {
+		text-align: center !important;
+	}
+
+	:global(.risk-table td:nth-child(4) .badge) {
+		display: inline-block;
+	}
+
+	.risk-table thead th {
+		background: rgba(0, 0, 0, 0.2);
+		color: var(--text-muted);
+		font-weight: 600;
+		text-transform: uppercase;
+		font-size: 0.75rem;
+		letter-spacing: 0.05em;
+	}
+
+	.risk-table tbody tr:hover {
+		background: rgba(255, 255, 255, 0.03);
+	}
+
+	.risk-table td:first-child {
+		color: var(--text-muted);
+		font-weight: 600;
+	}
+
+	.badge {
+		font-size: 0.75rem;
+		font-weight: 600;
+		padding: 0.3rem 0.6rem;
+		border-radius: var(--radius-full);
+	}
+
+	:global(.table-wrap--bad .badge),
+	:global(.badge.level-bad),
+	:global(.badge.level-alto) {
+		background: rgba(255, 255, 255, 0.06);
+		color: #f87171 !important;
+	}
+
+	:global(.table-wrap--moderate .badge),
+	:global(.badge.level-moderate),
+	:global(.badge.level-medio) {
+		background: rgba(255, 255, 255, 0.06);
+		color: #facc15 !important;
+	}
+
+	:global(.table-wrap--good .badge),
+	:global(.badge.level-good),
+	:global(.badge.level-bajo) {
+		background: rgba(255, 255, 255, 0.06);
+		color: #4ade80 !important;
+	}
+
+	.top-empty {
+		text-align: center;
+		color: var(--text-muted);
+		padding: 2rem 1.5rem;
+		margin-bottom: 1rem;
+		background: rgba(255, 255, 255, 0.03);
+		border: 1px dashed rgba(167, 139, 250, 0.2);
+		border-radius: var(--radius-xl);
+	}
+</style>

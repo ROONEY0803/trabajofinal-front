@@ -1,0 +1,109 @@
+---
+---
+<div class="search-wrap">
+	<form class="search-form" id="search-form" role="search">
+		<div class="search-row">
+			<input
+				type="search"
+				name="country"
+				class="search-input"
+				placeholder="Enter a country..."
+				autocomplete="off"
+				aria-label="Search country"
+				required
+			/>
+			<button type="submit" class="search-btn">Check</button>
+		</div>
+		<div class="search-optional">
+			<label for="principal-usd">Investment (USD, optional):</label>
+			<input
+				type="number"
+				id="principal-usd"
+				name="principalUsd"
+				min="1000"
+				max="10000000"
+				step="1000"
+				placeholder="250000"
+				aria-label="Principal investment in USD"
+			/>
+		</div>
+	</form>
+</div>
+
+<style>
+	.search-wrap {
+		width: 100%;
+		max-width: 36rem;
+		margin: 0 auto;
+	}
+
+	.search-form {
+		display: flex;
+		flex-direction: column;
+		gap: 0.75rem;
+		background: rgba(255, 255, 255, 0.06);
+		border: 1px solid rgba(167, 139, 250, 0.25);
+		border-radius: var(--radius-xl);
+		padding: 0.5rem;
+		transition: border-color 0.2s, box-shadow 0.2s;
+	}
+
+	.search-row {
+		display: flex;
+		overflow: hidden;
+		border-radius: var(--radius-full);
+		background: rgba(0, 0, 0, 0.2);
+	}
+
+	.search-optional {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		font-size: 0.9rem;
+		color: var(--text-muted, #94a3b8);
+	}
+
+	.search-optional input {
+		width: 8rem;
+		padding: 0.4rem 0.6rem;
+		font-size: 0.9rem;
+		color: var(--text-white, #fff);
+		background: rgba(0, 0, 0, 0.2);
+		border: 1px solid rgba(167, 139, 250, 0.2);
+		border-radius: var(--radius-lg);
+	}
+
+	.search-form:focus-within {
+		border-color: var(--purple-accent);
+		box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.2);
+	}
+
+	.search-input {
+		flex: 1;
+		padding: 1rem 1.5rem;
+		font-size: 1.1rem;
+		color: var(--text-white);
+		background: transparent;
+		border: none;
+		outline: none;
+	}
+
+	.search-input::placeholder {
+		color: var(--text-muted);
+	}
+
+	.search-btn {
+		padding: 1rem 1.75rem;
+		font-size: 1rem;
+		font-weight: 600;
+		color: white;
+		background: var(--purple-accent);
+		border: none;
+		cursor: pointer;
+		transition: background 0.2s;
+	}
+
+	.search-btn:hover {
+		background: #6d28d9;
+	}
+</style>
